@@ -1,0 +1,63 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runtime data and local exports
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.xlsx
+*.pdf
+
+# Build and packaging outputs
+build/
+build_*/
+dist/
+dist_*/
+installers/windows/build_setup/
+installers/windows/output/
+installers/windows/staging/
+installers/windows/Rajon_Tracker.exe
+installers/windows/~*.DDF
+installers/windows/*.sed
+
+# Local installer test sandboxes
+installer_test*/
+
+# Temporary generated assets
+_icon_from_new_exe_zoom.png
+mita_logo.png
+
+# Private local samples and development tools
+local-data/
+.tools/
+*.egg-info/
+.coverage
+htmlcov/
+.env
+*.pfx
+*.p12
+*.cer
+*.msix
+*.msixbundle
+*.appx
+*.zip

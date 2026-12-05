@@ -1,0 +1,20 @@
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+*.ico binary
+*.png binary
+*.exe binary
+*.db binary
+
+# Preserve the original line endings of these imported files.
+/Rajon_Tracker.spec -text
+/docs/TRACKING_SYSTEM_REPORT.md -text
+/docs/reference/original-product-concept.md -text
+/installers/windows/Rajon_Tracker_Windows_Setup.spec -text
+/main.py -text
+/requirements-lock.txt -text
+/services/exporter.py -text
+/ui/main_window.py -text

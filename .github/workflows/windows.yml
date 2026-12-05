@@ -1,0 +1,35 @@
+name: Windows checks and release build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Install locked dependencies
+        run: python -m pip install -r requirements-lock.txt
+      - name: Regression tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          RAJON_TRACKER_DATA_DIR: ${{ runner.temp }}\rajon-tests
+        run: python -B -m unittest discover -s tests -v
+      - name: Source startup check
+        run: python -B main.py --self-test
+      - name: Build Windows packages
+        run: python scripts/build_release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rajon-Tracker-Windows
+          path: dist/*
+          if-no-files-found: error
