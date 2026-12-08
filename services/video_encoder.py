@@ -1,5 +1,4 @@
 """Local, software-only H.264 encoding. No network or capture input in FFmpeg."""
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -25,7 +24,7 @@ def ffmpeg_executable():
 def output_options():
     return ["-map", "0:v:0", "-an", "-c:v", "libx264", "-preset", "ultrafast",
             "-threads", "2", "-crf", "25", "-maxrate", "1600k", "-bufsize", "3200k",
-            "-pix_fmt", "yuv420p", "-tag:v", "avc1", "-movflags", "+faststart", "-f", "mp4"]
+            "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-tag:v", "avc1", "-movflags", "+faststart", "-f", "mp4"]
 
 
 def frame_dimensions(width, height):
@@ -41,11 +40,11 @@ def raw_video_args(width, height, output):
         raise ValueError("Invalid raw frame dimensions")
     return ["-hide_banner", "-loglevel", "error", "-nostdin", "-n",
             "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{width}x{height}",
-            "-framerate", str(FPS), "-i", "pipe:0", *output_options(), str(output)]
+            "-framerate", str(FPS), "-protocol_whitelist", "pipe,file", "-i", "pipe:0", *output_options(), str(output)]
 
 
 def conversion_args(source, output):
-    return ["-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-i", str(source),
+    return ["-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-xerror", "-protocol_whitelist", "file,pipe", "-f", "mov", "-i", str(source),
             "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
             *output_options(), str(output)]
 
@@ -84,7 +83,8 @@ def validate_mp4(path):
 
 
 def run_encoder(args, *, data=None, timeout=30):
-    return subprocess.run([ffmpeg_executable(), *args], input=data,
+    stdin_options = {"stdin": subprocess.DEVNULL} if data is None else {"input": data}
+    return subprocess.run([ffmpeg_executable(), *args], **stdin_options,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           timeout=timeout, check=True,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
