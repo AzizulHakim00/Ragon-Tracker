@@ -33,6 +33,18 @@ checked once per second, so encoder buffers can briefly exceed it.
 
 ## Validation
 
+On 2026-12-08, the Windows x64 environment passed 57 tests using CPython 3.12.16
+and PySide6 6.10.2. The source startup check passed at 100%, 125%, 150%, and 200%
+scales. Dashboard, settings, and consent previews were inspected with sample data.
+The packaged executable passed its isolated startup and MP4 encoder availability
+checks. The portable ZIP passed integrity checks and contained the multimedia
+plugin and FFmpeg codec DLLs. Its 391 files excluded tracking databases, clips,
+reports, and signing keys. Portable ZIP and setup SHA-256 checksums were verified.
+
+The recording tests encoded generated frames and checked media playback metadata.
+Real desktop capture and a complete installation on a separate clean device
+remain device checks described below.
+
 Run from the repository root with the locked dependencies installed.
 
 ```powershell

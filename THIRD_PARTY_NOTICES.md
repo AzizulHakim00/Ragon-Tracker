@@ -6,7 +6,7 @@ includes a dependency inventory. Third-party rights are not changed by this proj
 
 - CPython: Python Software Foundation license; https://www.python.org/downloads/source/
 - PySide6/Shiboken6 and Qt: open-source LGPL/GPL license options; this application
-  uses the LGPL-covered Widgets/Core/Gui modules with shared libraries. Qt and
+  uses the LGPL-covered Widgets/Core/Gui/Multimedia modules with shared libraries. Qt and
   PySide6 version is 6.10.2. Sources: https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.10.2-src/
   and https://download.qt.io/official_releases/qt/6.10/6.10.2/submodules/
 - openpyxl: MIT; https://openpyxl.readthedocs.io/
@@ -15,6 +15,7 @@ includes a dependency inventory. Third-party rights are not changed by this proj
 - psutil: BSD-3-Clause; https://github.com/giampaolo/psutil
 - uharfbuzz/HarfBuzz: MIT and HarfBuzz notices; https://github.com/harfbuzz/uharfbuzz
 - fontTools: MIT; https://github.com/fonttools/fonttools
+- FFmpeg: Qt Multimedia's bundled FFmpeg 7.1.2 libraries, reported by Qt as LGPL 2.1 or later; https://ffmpeg.org/legal.html
 - PyInstaller bootloader: GPL with the PyInstaller distribution exception;
   https://pyinstaller.org/en/stable/license.html
 
