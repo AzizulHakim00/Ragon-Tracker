@@ -16,6 +16,8 @@ includes a dependency inventory. Third-party rights are not changed by this proj
 - uharfbuzz/HarfBuzz: MIT and HarfBuzz notices; https://github.com/harfbuzz/uharfbuzz
 - fontTools: MIT; https://github.com/fonttools/fonttools
 - FFmpeg: Qt Multimedia's bundled FFmpeg 7.1.2 libraries, reported by Qt as LGPL 2.1 or later; https://ffmpeg.org/legal.html
+- imageio-ffmpeg 0.6.0 (BSD-2-Clause Python wrapper): https://github.com/imageio/imageio-ffmpeg/tree/v0.6.0
+- Standalone FFmpeg executable shipped by the imageio-ffmpeg Windows wheel, used as a separate process for software H.264 (libx264). Its own GPL-enabled build and dependency licenses are distinct from the wrapper license and the Qt DLLs. See https://ffmpeg.org/legal.html and https://www.videolan.org/developers/x264.html. Before public redistribution, verify the exact build configuration and satisfy corresponding-source and notice obligations for that executable and its dependencies. The branch is a private-use/QA release candidate, not public-distribution approval.
 - PyInstaller bootloader: GPL with the PyInstaller distribution exception;
   https://pyinstaller.org/en/stable/license.html
 

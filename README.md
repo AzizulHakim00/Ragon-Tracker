@@ -2,7 +2,7 @@
 
 Rajon Tracker is an offline Windows desktop app for tracking time on projects and exams. It stores sessions and optional activity details in a local SQLite database and exports project reports to Excel or PDF.
 
-**Version 1.2.0 feature branch · Windows 11 x64**
+**Version 1.2.1 recording-fix candidate · Windows 11 x64**
 
 ## Features
 
@@ -18,7 +18,7 @@ Browser context comes from window titles. Exam mode provides a timed workflow, a
 Install 64-bit Python 3.13 and run these commands in PowerShell.
 
 ```powershell
-git clone --branch feature/exam-recording-and-reliability --single-branch https://github.com/AzizulHakim00/Ragon-Tracker.git
+git clone --branch fix/windows-recording-h264 --single-branch https://github.com/AzizulHakim00/Ragon-Tracker.git
 cd Ragon-Tracker
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
@@ -61,9 +61,9 @@ In Settings, enable activity recording and automatic exam clips. Choose comma-se
 
 Starting an exam asks the student to select a screen and accept recording for that session. The selected entire screen can include other windows and notifications. The floating status indicator stays visible while monitoring is armed or a clip is saving. Its Stop monitoring button revokes monitoring and writes an event in the history.
 
-Foreground app names and window titles are sampled about once per second. A keyword match starts an MP4 clip. Continued matches extend it up to 120 seconds. Continued matching after that can start another clip. Exam recordings lists events across active and archived projects, with playback, failure details, consent time, and clip deletion. Excel and PDF include event metadata.
+Foreground app names and window titles are sampled about once per second. A keyword match starts a silent H.264/AVC MP4 clip using the selected screen and a separate bundled software encoder. No encoder download is required after installation. Continued matches extend it up to 120 seconds. Continued matching after that can start another clip. Exam recordings lists events across active and archived projects, with playback, failure details, consent time, and clip deletion. Excel and PDF include event metadata. If Windows rejects a legacy mp4v clip, select it in Exam recordings and use **Convert clip**. The original is replaced only after successful H.264 conversion; copy it first if you need an exact archive. Failed conversions leave the original untouched.
 
-Clips are local under `%LOCALAPPDATA%\Rajon Tracker\recordings`. Expired clips are removed when a monitored session next starts, while event metadata remains. The storage budget is checked once per second and encoder buffering can briefly exceed it. SQLite backups contain metadata. Copy the recordings folder separately to back up videos.
+Clips are local under `%LOCALAPPDATA%\Rajon Tracker\recordings`. Expired clips are removed when a monitored session next starts, while event metadata remains. The storage budget is checked once per second and encoder buffering can briefly exceed it. Slow encoders drop frames instead of growing an unbounded queue; saved clip duration reflects frames actually encoded. SQLite backups contain metadata. Copy the recordings folder separately to back up videos.
 
 Detection uses foreground titles and executable names. Browser tabs with unchanged titles and actual URLs require browser integration. Flags are review items. Local file access follows Windows account permissions. The app has no separate teacher login.
 

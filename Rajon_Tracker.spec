@@ -7,6 +7,7 @@ from PyInstaller.utils.win32.versioninfo import VSVersionInfo, FixedFileInfo, St
 ROOT = Path(SPECPATH)
 sys.path.insert(0, str(ROOT))
 from config import APP_VERSION, APP_NAME
+from services.video_encoder import ffmpeg_executable
 version_tuple = tuple(int(part) for part in APP_VERSION.split('.')) + (0,)
 version_info = VSVersionInfo(
     ffi=FixedFileInfo(filevers=version_tuple, prodvers=version_tuple, mask=0x3f,
@@ -17,8 +18,9 @@ version_info = VSVersionInfo(
         StringStruct('ProductName', APP_NAME), StringStruct('OriginalFilename', 'Rajon_Tracker.exe'),
     ])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])],
 )
-datas = [(str(ROOT / 'assets'), 'assets')]
-for distribution in ('fpdf2', 'uharfbuzz', 'PySide6'):
+datas = [(str(ROOT / 'assets'), 'assets'),
+         (ffmpeg_executable(), 'imageio_ffmpeg/binaries')]
+for distribution in ('fpdf2', 'uharfbuzz', 'PySide6', 'imageio-ffmpeg'):
     datas += copy_metadata(distribution)
 
 a = Analysis(

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1 - 2026-12-08 (recording fix candidate)
+
+- Replaced in-process Qt Multimedia screen recording with bounded selected-screen frame capture and a separate software H.264/AVC encoder for Windows-compatible MP4.
+- Stop capture before finalization; reject incomplete files, clean failed partial clips, and report encoder errors without terminating the dashboard.
+- Added explicit legacy MP4 conversion, preserving originals on failure.
+- Added real H.264 encode/decode, process lifecycle and legacy conversion checks, including packaged startup.
+- Kept the existing SQLite schema, local reports, consent, visible monitoring controls and retention. Windows desktop acceptance and third-party redistribution review remain required.
+
 ## 1.2.0 - 2026-12-08
 
 - Added consent-based exam screen clips, a floating status indicator, configurable keyword triggers, clip limits, retention, playback, and event metadata in reports.

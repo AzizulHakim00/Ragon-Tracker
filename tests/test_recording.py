@@ -161,6 +161,7 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(self.clips()[0]["status"], "Failed")
         self.assertIn("denied", self.clips()[0]["detail"])
         self.assertIsNone(self.service.session_id)
+        self.assertFalse(self.backend.path.exists())
 
     def test_storage_limit_stops_and_prevents_new_recording(self):
         self.arm()

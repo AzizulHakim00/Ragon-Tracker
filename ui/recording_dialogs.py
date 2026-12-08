@@ -2,7 +2,7 @@
 import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import QProcess, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox,
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 
 import database
 from services.recording import bounded_setting, clips_directory, managed_clip
+from services.video_encoder import conversion_args, ffmpeg_executable, validate_mp4
 
 
 class RecordingConsentDialog(QDialog):
@@ -111,15 +112,29 @@ class RecordingEventsDialog(QDialog):
         self.detail.setWordWrap(True)
         self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.detail)
+        self.repair = None
+        self.repair_source = None
+        self.repair_output = None
+        self.repair_error = ""
+        self.repair_timeout = QTimer(self)
+        self.repair_timeout.setSingleShot(True)
+        self.repair_timeout.timeout.connect(self._cancel_repair)
         row = QHBoxLayout()
+        self.event_buttons = []
         for label, callback in (
             ("Refresh", self.refresh), ("Play clip", self.play_clip),
+            ("Convert clip", self.convert_clip),
             ("Open recordings folder", self.open_folder), ("Delete selected clip", self.delete_clip),
             ("Close", self.accept),
         ):
             button = QPushButton(label)
             button.clicked.connect(callback)
             row.addWidget(button)
+            self.event_buttons.append(button)
+        self.cancel_conversion = QPushButton("Cancel conversion")
+        self.cancel_conversion.clicked.connect(self._cancel_repair)
+        self.cancel_conversion.hide()
+        row.addWidget(self.cancel_conversion)
         layout.addLayout(row)
         self.events = []
         self.refresh()
@@ -151,12 +166,111 @@ class RecordingEventsDialog(QDialog):
         event = self.selected_event()
         if not event or not event["clip_path"]:
             return
-        path = managed_clip(event["clip_path"])
+        try:
+            path = managed_clip(event["clip_path"])
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Clip unavailable", str(exc))
+            return
         if event["status"] != "Ready" or not path.is_file():
             QMessageBox.information(self, "Clip unavailable", "This clip is still saving, expired, missing, or failed.")
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
             QMessageBox.warning(self, "Could not open clip", "Choose an MP4 player in Windows, then try again.")
+
+    def convert_clip(self):
+        """Replace an older MP4 only after a successful, validated conversion."""
+        if self.repair is not None:
+            return
+        event = self.selected_event()
+        if not event or event["status"] != "Ready" or not event["clip_path"]:
+            return
+        try:
+            path = managed_clip(event["clip_path"])
+            if not path.is_file():
+                raise ValueError("The selected clip is missing")
+            try:
+                validate_mp4(path)
+            except ValueError:
+                pass
+            else:
+                QMessageBox.information(self, "Already compatible", "This clip is already H.264 MP4. No conversion is needed.")
+                return
+            executable = ffmpeg_executable()
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Conversion unavailable", str(exc))
+            return
+        if QMessageBox.question(self, "Convert legacy clip",
+                                "Convert this video to Windows-compatible H.264 MP4? "
+                                "The original is replaced only after successful conversion. "
+                                "Conversion is lossy; copy the original first if you need an exact archive.",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        output = path.with_suffix(".repair.partial.mp4")
+        try:
+            output.unlink(missing_ok=True)
+        except OSError as exc:
+            QMessageBox.warning(self, "Conversion unavailable", str(exc))
+            return
+        self.repair_source, self.repair_output = path, output
+        self.repair_error = ""
+        process = QProcess(self)
+        self.repair = process
+        process.finished.connect(self._repair_finished)
+        process.errorOccurred.connect(self._repair_process_error)
+        self.table.setEnabled(False)
+        for button in self.event_buttons:
+            button.setEnabled(False)
+        self.cancel_conversion.show()
+        self.detail.setText("Converting locally. The original clip is unchanged until conversion succeeds.")
+        self.repair_timeout.start(180_000)
+        process.start(executable, conversion_args(path, output))
+
+    def _cancel_repair(self):
+        if self.repair is not None:
+            self.repair_error = "Conversion cancelled or timed out"
+            self.repair.kill()
+
+    def _repair_process_error(self, error):
+        if self.repair is not None and error == QProcess.ProcessError.FailedToStart:
+            self.repair_error = self.repair.errorString()
+            self._repair_finished(-1, QProcess.ExitStatus.CrashExit)
+
+    def _repair_finished(self, exit_code, status):
+        if self.repair is None:
+            return
+        self.repair_timeout.stop()
+        process, self.repair = self.repair, None
+        error = self.repair_error
+        try:
+            if error or exit_code != 0 or status != QProcess.ExitStatus.NormalExit:
+                raise RuntimeError(error or bytes(process.readAllStandardError()).decode("utf-8", errors="replace")[-1000:]
+                                   or "Video conversion failed")
+            validate_mp4(self.repair_output)
+            self.repair_output.replace(self.repair_source)
+        except (OSError, ValueError, RuntimeError) as exc:
+            error = str(exc)
+        finally:
+            try:
+                self.repair_output.unlink(missing_ok=True)
+            except OSError:
+                pass
+            process.deleteLater()
+            self.repair_source = self.repair_output = None
+            self.table.setEnabled(True)
+            for button in self.event_buttons:
+                button.setEnabled(True)
+            self.cancel_conversion.hide()
+            self.refresh()
+        if error:
+            QMessageBox.warning(self, "Conversion failed", "The original clip is unchanged.\n" + error)
+        else:
+            QMessageBox.information(self, "Conversion complete", "Select the clip and click Play clip.")
+
+    def reject(self):
+        if self.repair is not None:
+            self._cancel_repair()
+            return
+        super().reject()
 
     def open_folder(self):
         clips_directory().mkdir(parents=True, exist_ok=True)
@@ -173,6 +287,7 @@ class RecordingEventsDialog(QDialog):
             path = managed_clip(event["clip_path"])
             path.unlink(missing_ok=True)
             path.with_suffix(".partial.mp4").unlink(missing_ok=True)
+            path.with_suffix(".repair.partial.mp4").unlink(missing_ok=True)
             database.update_recording_event(event["id"], "Deleted", event["duration_seconds"])
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Could not delete clip", str(exc))

@@ -1,20 +1,16 @@
 """Local exam clips, gated by per-session consent and a persistent UI indicator."""
 import datetime
-import os
+import logging
 from pathlib import Path
 import re
 import shutil
 import time
 import uuid
 
-from PySide6.QtCore import QObject, QSize, QTimer, QUrl, Signal
-# Qt loads its FFmpeg plugin dynamically. Keep the wheel's DLL directory available.
-import PySide6
-_qt_dll_directory = None
-if os.name == "nt" and hasattr(os, "add_dll_directory"):
-    _qt_dll_directory = os.add_dll_directory(str(Path(PySide6.__file__).parent))
+from PySide6.QtCore import QObject, QProcess, QTimer, Qt, Signal
+from PySide6.QtGui import QImage
 
-from PySide6.QtMultimedia import QMediaCaptureSession, QMediaFormat, QMediaRecorder, QScreenCapture
+from services.video_encoder import FPS, ffmpeg_executable, frame_dimensions, raw_video_args, validate_mp4
 
 import config
 import database
@@ -57,86 +53,167 @@ def managed_clip(path):
 
 
 class ScreenRecorder(QObject):
-    """Qt's native screen capture and asynchronous MP4 finalization."""
+    """Grab only the consented QScreen; encode RGB frames in a child process.
+
+    FFmpeg receives pixels over stdin, not a desktop-capture source. Closing
+    the pipe stops recording and flushes the MP4; if this app dies, the child
+    cannot acquire any more screen pixels. No Qt Multimedia recorder lives
+    in the UI process.
+    """
     finished = Signal(str, float, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.capture = QScreenCapture(self)
-        self.session = QMediaCaptureSession(self)
-        self.recorder = QMediaRecorder(self)
-        self.session.setScreenCapture(self.capture)
-        self.session.setRecorder(self.recorder)
-        media_format = QMediaFormat()
-        media_format.setFileFormat(QMediaFormat.FileFormat.MPEG4)
-        media_format.setVideoCodec(QMediaFormat.VideoCodec.MPEG4)
-        self.recorder.setMediaFormat(media_format)
-        self.recorder.setVideoFrameRate(10)
-        self.recorder.setVideoBitRate(800_000)
-        self.capture.errorOccurred.connect(self._error)
-        self.recorder.errorOccurred.connect(self._error)
-        self.recorder.recorderStateChanged.connect(self._state_changed)
+        self.process = None
+        self.output = None
+        self.screen = None
+        self.error = ""
+        self.stopping = False
+        self.frames = 0
+        self.width = self.height = 0
+        self.last_progress = 0
+        self.diagnostics = ""
+        self.capture_timer = QTimer(self)
+        self.capture_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.capture_timer.setInterval(1000 // FPS)
+        self.capture_timer.timeout.connect(self._capture_frame)
         self.watchdog = QTimer(self)
         self.watchdog.setSingleShot(True)
         self.watchdog.timeout.connect(self._timeout)
-        self.output = None
-        self.error = ""
-        self.stopping = False
 
     def start(self, screen, path):
         if self.output is not None:
             raise RuntimeError("Previous clip is still finalizing")
+        executable = ffmpeg_executable()
+        pixmap = screen.grabWindow(0)
+        if pixmap.isNull():
+            raise RuntimeError("The selected screen cannot be captured")
+        self.width, self.height = frame_dimensions(pixmap.width(), pixmap.height())
+        self.screen = screen
         self.output = Path(path)
         self.error = ""
+        self.diagnostics = ""
         self.stopping = False
-        self.capture.setScreen(screen)
-        size = screen.size()
-        width = min(1280, size.width())
-        height = max(2, int(size.height() * width / max(1, size.width())))
-        self.recorder.setVideoResolution(QSize(width - width % 2, height - height % 2))
-        self.recorder.setOutputLocation(QUrl.fromLocalFile(str(self.output)))
-        self.watchdog.start(10_000)
-        self.capture.start()
-        if self.output is not None:
-            self.recorder.record()
+        self.frames = 0
+        self.last_progress = time.monotonic()
+        process = QProcess(self)
+        self.process = process
+        process.started.connect(self._started)
+        process.finished.connect(self._process_finished)
+        process.errorOccurred.connect(self._process_error)
+        process.readyReadStandardError.connect(self._read_diagnostics)
+        self.watchdog.start(15_000)
+        process.start(executable, raw_video_args(self.width, self.height, self.output))
+
+    def _started(self):
+        self.watchdog.stop()
+        if self.stopping:
+            self.process.closeWriteChannel()
+            self.watchdog.start(15_000)
+            return
+        self.last_progress = time.monotonic()
+        self.capture_timer.start()
+        self._capture_frame()
+
+    def _capture_frame(self):
+        if self.process is None or self.stopping:
+            return
+        if self.process.bytesToWrite() > 0:
+            # Never enqueue an unbounded number of large frames when the
+            # machine is overloaded. A persistent stall fails the clip.
+            if time.monotonic() - self.last_progress > 5:
+                self._abort("The video encoder stopped accepting frames")
+            return
+        try:
+            pixmap = self.screen.grabWindow(0)
+            if pixmap.isNull():
+                raise RuntimeError("The selected screen is unavailable")
+            image = pixmap.toImage().scaled(self.width, self.height).convertToFormat(QImage.Format.Format_RGB888)
+            if image.isNull() or image.bytesPerLine() != self.width * 3:
+                raise RuntimeError("Invalid screen image")
+            frame = bytes(image.constBits())
+            if len(frame) != self.width * self.height * 3:
+                raise RuntimeError("Incomplete screen image")
+            if self.process.write(frame) != len(frame):
+                raise RuntimeError("The video encoder rejected a frame")
+            self.frames += 1
+            self.last_progress = time.monotonic()
+            if self.frames >= 120 * FPS:
+                self.stop()
+        except Exception as exc:
+            self._abort(str(exc))
 
     def stop(self):
         if self.output is None or self.stopping:
             return
         self.stopping = True
-        self.watchdog.start(10_000)
-        self.recorder.stop()
-        self.capture.stop()
-        if self.recorder.recorderState() == QMediaRecorder.RecorderState.StoppedState:
-            self._finish()
+        self.capture_timer.stop()
+        self.watchdog.start(15_000)
+        if self.process.state() == QProcess.ProcessState.Running:
+            self.process.closeWriteChannel()
+        elif self.process.state() == QProcess.ProcessState.NotRunning:
+            self._complete("Video encoder stopped unexpectedly")
 
-    def _error(self, error, message):
-        if self.output is None:
+    def _read_diagnostics(self):
+        if self.process is not None:
+            message = bytes(self.process.readAllStandardError()).decode("utf-8", errors="replace")
+            self.diagnostics = (self.diagnostics + message)[-1500:]
+
+    def _process_error(self, error):
+        if self.process is None:
             return
-        self.error = message or str(error)
-        self.stop()
+        if error == QProcess.ProcessError.FailedToStart:
+            self._complete("Could not start the bundled video encoder: " + self.process.errorString())
+        elif error in (QProcess.ProcessError.WriteError, QProcess.ProcessError.ReadError):
+            self._abort("Video encoder communication failed: " + self.process.errorString())
+        # A crashed process emits finished; handle it there exactly once.
 
     def _timeout(self):
-        self.error = "Screen recording timed out. Check Windows screen access and graphics support."
-        self.stop()
-        self._finish()
+        self._abort("Video encoder timed out while starting or saving the clip")
 
-    def _state_changed(self, state):
-        if state == QMediaRecorder.RecorderState.RecordingState:
-            self.watchdog.stop()
-        elif state == QMediaRecorder.RecorderState.StoppedState and self.stopping:
-            self._finish()
-
-    def _finish(self):
+    def _abort(self, message):
         if self.output is None:
             return
+        self.error = message
+        self.stopping = True
+        self.capture_timer.stop()
         self.watchdog.stop()
-        self.capture.stop()
-        output, self.output = self.output, None
-        duration = self.recorder.duration() / 1000
+        if self.process.state() == QProcess.ProcessState.NotRunning:
+            self._complete(message)
+        else:
+            self.process.kill()
+
+    def _process_finished(self, exit_code, exit_status):
+        if self.output is None:
+            return
+        self._read_diagnostics()
         error = self.error
-        if not error and (duration <= 0 or not output.is_file() or output.stat().st_size == 0):
-            error = "The recorder produced no playable video"
+        if not error and (exit_code != 0 or exit_status != QProcess.ExitStatus.NormalExit):
+            error = self.diagnostics.strip() or f"Video encoder failed (exit {exit_code})"
+        if not error and not self.stopping:
+            error = "Video encoder exited before the recording was stopped"
+        if not error:
+            try:
+                if self.frames <= 0:
+                    raise ValueError("No screen frames were captured")
+                validate_mp4(self.output)
+            except (OSError, ValueError) as exc:
+                error = str(exc)
+        self._complete(error)
+
+    def _complete(self, error):
+        if self.output is None:
+            return
+        self.capture_timer.stop()
+        self.watchdog.stop()
+        output, self.output = self.output, None
+        process, self.process = self.process, None
+        self.screen = None
+        duration = self.frames / FPS
+        if process is not None:
+            process.deleteLater()
+        if error:
+            logging.getLogger(__name__).warning("Clip encoding failed: %s", error)
         self.finished.emit(str(output), duration, error)
 
 
@@ -150,6 +227,7 @@ class ExamRecordingService(QObject):
         self.backend.finished.connect(self._finished)
         self.session_id = None
         self.screen = None
+        self.screen_name = ""
         self.event_id = None
         self.pending_path = None
         self.final_path = None
@@ -191,6 +269,7 @@ class ExamRecordingService(QObject):
         clips_directory().mkdir(parents=True, exist_ok=True)
         self.session_id = session_id
         self.screen = screen
+        self.screen_name = screen.name()
         self.consent_at = consent_at
         self.suspended = False
         self._notice("Monitoring armed")
@@ -216,7 +295,7 @@ class ExamRecordingService(QObject):
             self.final_path = clips_directory() / f"session-{self.session_id}-{uuid.uuid4().hex}.mp4"
             self.pending_path = self.final_path.with_suffix(".partial.mp4")
             self.event_id = database.create_recording_event(
-                self.session_id, rule, title, process_name, self.screen.name(), self.consent_at, self.final_path)
+                self.session_id, rule, title, process_name, self.screen_name, self.consent_at, self.final_path)
             self.started = now
             self.deadline = now + self.tail_seconds
             self.status_changed.emit("Recording screen")
@@ -247,6 +326,7 @@ class ExamRecordingService(QObject):
         if self.busy and not self.finalizing:
             self.finalizing = True
             database.update_recording_event(self.event_id, "Finalizing")
+            self.status_changed.emit("Saving video clip")
             self.backend.stop()
 
     def _check_limits(self):
@@ -261,7 +341,14 @@ class ExamRecordingService(QObject):
             self._stop_clip()
 
     def _storage_used(self):
-        return sum(path.stat().st_size for path in clips_directory().glob("*.mp4") if path.is_file())
+        total = 0
+        for path in clips_directory().glob("*.mp4"):
+            try:
+                if path.is_file():
+                    total += path.stat().st_size
+            except FileNotFoundError:
+                continue
+        return total
 
     def _finished(self, path, duration, error):
         if self.event_id is None:
@@ -269,12 +356,15 @@ class ExamRecordingService(QObject):
         try:
             if error:
                 raise RuntimeError(error)
+            if Path(path) != self.pending_path or duration <= 0:
+                raise ValueError("The recorder returned an invalid clip")
             Path(path).replace(self.final_path)
             database.update_recording_event(self.event_id, "Ready", duration)
         except Exception as exc:
             self._failed(str(exc))
             return
         self.event_id = None
+        self.pending_path = self.final_path = None
         self.finalizing = False
         self.events_changed.emit()
         if self.session_id is not None:
@@ -291,6 +381,12 @@ class ExamRecordingService(QObject):
         self.event_id = None
         self.finalizing = False
         self.backend.stop()
+        if self.pending_path is not None:
+            try:
+                self.pending_path.unlink(missing_ok=True)
+            except OSError:
+                logging.getLogger(__name__).warning("Could not remove incomplete clip")
+        self.pending_path = self.final_path = None
         self.status_changed.emit(f"Recording error — {message}")
         self.events_changed.emit()
 
@@ -306,10 +402,11 @@ class ExamRecordingService(QObject):
                 continue
             managed_clip(event["clip_path"]).unlink(missing_ok=True)
             managed_clip(event["clip_path"]).with_suffix(".partial.mp4").unlink(missing_ok=True)
+            managed_clip(event["clip_path"]).with_suffix(".repair.partial.mp4").unlink(missing_ok=True)
             database.update_recording_event(event["id"], "Expired", event["duration_seconds"], "Clip removed by retention policy")
 
     def _notice(self, reason):
         event_id = database.create_recording_event(
-            self.session_id, reason, "", "", self.screen.name(), self.consent_at, "")
+            self.session_id, reason, "", "", self.screen_name, self.consent_at, "")
         database.update_recording_event(event_id, "Notice")
         self.events_changed.emit()
