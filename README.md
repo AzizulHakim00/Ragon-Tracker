@@ -18,7 +18,7 @@ Browser context comes from window titles. Exam mode provides a timed workflow, a
 Install 64-bit Python 3.13 and run these commands in PowerShell.
 
 ```powershell
-git clone https://github.com/AzizulHakim00/Ragon-Tracker.git
+git clone --branch feature/exam-recording-and-reliability --single-branch https://github.com/AzizulHakim00/Ragon-Tracker.git
 cd Ragon-Tracker
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
