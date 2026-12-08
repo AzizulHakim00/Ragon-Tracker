@@ -19,7 +19,7 @@ a screen and explicitly accepts that session's recording disclosure. Clips conta
 the entire selected screen, which can include notifications and other windows.
 A floating monitoring indicator stays visible, with a Stop monitoring control.
 Pausing or stopping the session stops capture. Stopping monitoring is retained as
-an event. Audio capture is disabled. Idle detection reads the age of the last input.
+an event. Audio capture is disabled. Screen frames are passed to a local software encoder process over a bounded pipe; it cannot acquire further screen pixels when the app stops sending them. No video is uploaded. Idle detection reads the age of the last input.
 
 ## Your controls
 

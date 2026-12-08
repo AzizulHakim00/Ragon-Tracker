@@ -65,9 +65,8 @@ def run_app(self_test=False, screenshot=None):
             sys.excepthook = report_unhandled
         window.show()
         if self_test:
-            from PySide6.QtMultimedia import QMediaFormat
-            assert QMediaFormat.VideoCodec.MPEG4 in QMediaFormat().supportedVideoCodecs(
-                QMediaFormat.ConversionMode.Encode), "MP4 video encoder is unavailable"
+            from services.video_encoder import verify_encoder
+            verify_encoder()
             app.processEvents()
             if screenshot:
                 Path(screenshot).parent.mkdir(parents=True, exist_ok=True)

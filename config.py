@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 BASE_DIR = str(Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)))
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 APP_NAME = "Rajon Tracker"
 APP_DISPLAY_NAME = "Rajon Tracker - Workflow & Time Tracker"
 APP_WINDOW_TITLE = "Rajon Tracker - Workflow & Time Tracker Dashboard"
