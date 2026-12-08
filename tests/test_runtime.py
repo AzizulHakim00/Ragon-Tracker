@@ -19,7 +19,7 @@ class RuntimeTests(unittest.TestCase):
                 [sys.executable, '-B', '-c', 'import config; print(config.APP_DATA_DIR)'],
                 env=env, capture_output=True, text=True, check=True,
             )
-            self.assertEqual(result.stdout.strip(), str(target))
+            self.assertEqual(Path(result.stdout.strip()).resolve(), target.resolve())
             self.assertFalse(target.exists())
 
     def test_installer_profile_is_only_a_prefill_not_consent(self):
