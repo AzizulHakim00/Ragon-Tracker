@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 BASE_DIR = str(Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)))
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 APP_NAME = "Rajon Tracker"
 APP_DISPLAY_NAME = "Rajon Tracker - Workflow & Time Tracker"
 APP_WINDOW_TITLE = "Rajon Tracker - Workflow & Time Tracker Dashboard"
@@ -42,4 +42,9 @@ DEFAULT_SETTINGS = {
     "display_name": "",
     "onboarding_complete": "0",
     "record_activity": "1",
+    "exam_recording_enabled": "0",
+    "recording_keywords": "chatgpt, gemini, claude, copilot, deepseek, grok, google",
+    "recording_clip_seconds": "30",
+    "recording_storage_mb": "512",
+    "recording_retention_days": "7",
 }

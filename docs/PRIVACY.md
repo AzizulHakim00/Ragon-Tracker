@@ -14,14 +14,17 @@ account, send telemetry, upload activity, or connect to a university server.
 - Local diagnostic logs for application errors.
 
 Window titles may contain document names, search terms, or other sensitive text.
-The app does not record keystrokes, take screenshots, record audio, or read document
-contents. Idle detection asks Windows how long ago input occurred; it does not
-record the input itself. Recording stops when the timer is paused or stopped.
+The app can also capture screen video in an exam session after the student selects
+a screen and explicitly accepts that session's recording disclosure. Clips contain
+the entire selected screen, which can include notifications and other windows.
+A floating monitoring indicator stays visible, with a Stop monitoring control.
+Pausing or stopping the session stops capture. Stopping monitoring is retained as
+an event. Audio capture is disabled. Idle detection reads the age of the last input.
 
 ## Your controls
 
 Review the first-run disclosure before starting. Turn off activity recording in
-Settings to use timers without saving foreground titles. You can change your
+Settings to use timers without saving foreground titles or triggering clips. You can change your
 institution/name, export a selected project's records, back up the database, or
 archive a project. Archiving retains its history. Do not share exported reports unless you intend
 to share the information they contain. Keyword flags for AI-related names are
@@ -36,6 +39,12 @@ upgrades and uninstall preserve them. After closing the app, you may remove the
 Rajon Tracker data folder to erase its local data. Reports and backups saved to
 other folders must be removed separately. Test/development runs can override the
 data location with `RAJON_TRACKER_DATA_DIR`.
+
+Exam clips are stored in the `recordings` subfolder. A seven-day retention policy
+is the default and can be changed in Settings. Expired clips are removed when a
+monitored exam session starts. Their event metadata stays in SQLite. The event list
+supports deleting individual clips. Database backups include metadata, while video
+files need a separate copy. Access follows Windows account permissions.
 
 ## Distribution and contact
 

@@ -2,7 +2,7 @@
 
 Rajon Tracker is an offline Windows desktop app for tracking time on projects and exams. It stores sessions and optional activity details in a local SQLite database and exports project reports to Excel or PDF.
 
-**Version 1.1.0 release candidate · Windows 11 x64**
+**Version 1.2.0 feature branch · Windows 11 x64**
 
 ## Features
 
@@ -46,7 +46,28 @@ Run the isolated startup check after installing dependencies.
 .\.venv\Scripts\python.exe -B main.py --self-test
 ```
 
-The archive includes the Windows workflow, packaging tests, and PyInstaller specs. Completing the full test suite and automated release build requires `scripts/build_release.py` and `scripts/build_msix.py`, which are missing from the supplied source. See the [release checklist](docs/RELEASE_CHECKLIST.md) for the intended packaging steps.
+Run regression tests and build the portable Windows ZIP and per-user setup.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe scripts/build_release.py
+```
+
+Build outputs and checksums are in `dist/`. Extract the complete portable ZIP before opening `Rajon_Tracker.exe`. Keep its `_internal` folder next to the executable.
+
+## Automatic exam clips
+
+In Settings, enable activity recording and automatic exam clips. Choose comma-separated trigger keywords, a clip tail between 5 and 120 seconds, a storage budget, and a retention period. The defaults are 30 seconds, 512 MB, and 7 days.
+
+Starting an exam asks the student to select a screen and accept recording for that session. The selected entire screen can include other windows and notifications. The floating status indicator stays visible while monitoring is armed or a clip is saving. Its Stop monitoring button revokes monitoring and writes an event in the history.
+
+Foreground app names and window titles are sampled about once per second. A keyword match starts an MP4 clip. Continued matches extend it up to 120 seconds. Continued matching after that can start another clip. Exam recordings lists events across active and archived projects, with playback, failure details, consent time, and clip deletion. Excel and PDF include event metadata.
+
+Clips are local under `%LOCALAPPDATA%\Rajon Tracker\recordings`. Expired clips are removed when a monitored session next starts, while event metadata remains. The storage budget is checked once per second and encoder buffering can briefly exceed it. SQLite backups contain metadata. Copy the recordings folder separately to back up videos.
+
+Detection uses foreground titles and executable names. Browser tabs with unchanged titles and actual URLs require browser integration. Flags are review items. Local file access follows Windows account permissions. The app has no separate teacher login.
+
+See [feature validation and remaining checks](docs/FEATURE_VALIDATION.md).
 
 ## Local data
 

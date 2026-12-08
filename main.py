@@ -8,7 +8,7 @@ import tempfile
 
 def run_app(self_test=False, screenshot=None):
     from PySide6.QtCore import QLockFile
-    from PySide6.QtGui import QIcon
+    from PySide6.QtGui import QIcon, QFontDatabase
     from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
     import config
     import database
@@ -17,6 +17,10 @@ def run_app(self_test=False, screenshot=None):
     from ui.main_window import MainWindow
 
     app = QApplication([sys.argv[0]])
+    if self_test:
+        fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+        for name in ("segoeui.ttf", "segoeuib.ttf", "consola.ttf", "consolab.ttf"):
+            QFontDatabase.addApplicationFont(str(fonts / name))
     app.setApplicationName(config.APP_NAME)
     app.setApplicationVersion(config.APP_VERSION)
     app.setOrganizationName('Rajon Tracker')
@@ -61,6 +65,9 @@ def run_app(self_test=False, screenshot=None):
             sys.excepthook = report_unhandled
         window.show()
         if self_test:
+            from PySide6.QtMultimedia import QMediaFormat
+            assert QMediaFormat.VideoCodec.MPEG4 in QMediaFormat().supportedVideoCodecs(
+                QMediaFormat.ConversionMode.Encode), "MP4 video encoder is unavailable"
             app.processEvents()
             if screenshot:
                 Path(screenshot).parent.mkdir(parents=True, exist_ok=True)

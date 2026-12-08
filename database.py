@@ -102,6 +102,22 @@ def init_db():
     ''')
     
     # Settings Table
+    c.execute('''CREATE TABLE IF NOT EXISTS recording_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL REFERENCES sessions(id),
+        occurred_at TEXT NOT NULL,
+        rule TEXT NOT NULL,
+        window_title TEXT NOT NULL,
+        process_name TEXT NOT NULL,
+        screen_name TEXT NOT NULL,
+        consent_at TEXT NOT NULL,
+        clip_path TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'Recording',
+        duration_seconds REAL NOT NULL DEFAULT 0,
+        detail TEXT NOT NULL DEFAULT ''
+    )''')
+    c.execute("CREATE INDEX IF NOT EXISTS recording_events_session ON recording_events(session_id)")
+
     c.execute('''
     CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
@@ -270,6 +286,7 @@ def create_session(project_id, start_time_iso=None):
         
     try:
         with conn:
+            conn.execute("BEGIN IMMEDIATE")
             project = c.execute("SELECT mode, exam_completed, is_active FROM projects WHERE id=?", (project_id,)).fetchone()
             if not project or not project["is_active"]:
                 raise ValueError("Project does not exist or is archived")
@@ -330,6 +347,15 @@ def get_sessions(project_id):
         conn.close()
 
 
+def get_session(session_id):
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
 def save_settings(mapping):
     conn = get_connection()
     try:
@@ -342,6 +368,8 @@ def save_settings(mapping):
 
 
 def backup_database(path):
+    if os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(DB_PATH)):
+        raise ValueError("Choose a backup file outside the live database")
     source = get_connection()
     destination = sqlite3.connect(path)
     try:
@@ -361,8 +389,9 @@ def recover_interrupted_sessions():
             for row in rows:
                 conn.execute("UPDATE sessions SET status='Interrupted', end_time=? WHERE id=?",
                              (row["stopped_at"], row["id"]))
-                conn.execute("UPDATE activity_logs SET end_time=?, duration_seconds=MAX(0, CAST((julianday(?) - julianday(start_time))*86400 AS INTEGER)) WHERE session_id=? AND end_time IS NULL",
-                             (row["stopped_at"], row["stopped_at"], row["id"]))
+                conn.execute("UPDATE activity_logs SET end_time=MAX(start_time, ?) WHERE session_id=? AND end_time IS NULL",
+                             (row["stopped_at"], row["id"]))
+            conn.execute("UPDATE recording_events SET status='Interrupted', detail='Application exited before clip finalization' WHERE status IN ('Recording','Finalizing')")
             return len(rows)
     finally:
         conn.close()
@@ -408,6 +437,67 @@ def update_activity_log_end(log_id, end_time, duration_seconds):
               (end_time, duration_seconds, log_id))
     conn.commit()
     conn.close()
+
+def checkpoint_activity(log_id, duration_seconds):
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute("UPDATE activity_logs SET duration_seconds=? WHERE id=? AND end_time IS NULL",
+                         (duration_seconds, log_id))
+    finally:
+        conn.close()
+
+
+def trim_idle_activity(session_id, cutoff):
+    """Remove the idle tail, including segments already closed during the idle interval."""
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute("""UPDATE activity_logs
+                SET end_time=MAX(start_time, ?),
+                    duration_seconds=MAX(0, CAST(ROUND((julianday(?) - julianday(start_time))*86400) AS INTEGER))
+                WHERE session_id=? AND (end_time IS NULL OR end_time>?)""",
+                (cutoff, cutoff, session_id, cutoff))
+    finally:
+        conn.close()
+
+
+def create_recording_event(session_id, rule, title, process, screen, consent_at, clip_path):
+    conn = get_connection()
+    try:
+        with conn:
+            cursor = conn.execute("""INSERT INTO recording_events
+                (session_id, occurred_at, rule, window_title, process_name, screen_name, consent_at, clip_path)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (session_id, datetime.datetime.now().isoformat(), rule, title, process, screen, consent_at, str(clip_path)))
+            return cursor.lastrowid
+    finally:
+        conn.close()
+
+
+def update_recording_event(event_id, status, duration=0, detail=""):
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute("UPDATE recording_events SET status=?, duration_seconds=?, detail=? WHERE id=?",
+                         (status, duration, detail, event_id))
+    finally:
+        conn.close()
+
+
+def get_recording_events(project_id=None):
+    conn = get_connection()
+    try:
+        query = """SELECT e.*, p.name AS project_name FROM recording_events e
+                   JOIN sessions s ON s.id=e.session_id JOIN projects p ON p.id=s.project_id"""
+        params = ()
+        if project_id is not None:
+            query += " WHERE p.id=?"
+            params = (project_id,)
+        return [dict(row) for row in conn.execute(query + " ORDER BY e.id DESC", params)]
+    finally:
+        conn.close()
+
 
 def get_today_usage():
     today_start = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()

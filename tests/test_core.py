@@ -6,7 +6,7 @@ from contextlib import closing
 from unittest import mock
 
 import database
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication
 from services import tracker as tracker_module
 
 
@@ -101,7 +101,8 @@ class FakeClock:
 class TrackerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QCoreApplication.instance() or QCoreApplication([])
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
         DatabaseTests.setUp(self)
@@ -129,6 +130,65 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(self.service.current_elapsed_seconds(), 10)
         self.service.stop_session()
         self.assertEqual(database.get_project_total_time(self.project_id), 10)
+
+    def test_disabled_activity_never_reads_the_foreground_window(self):
+        database.set_setting("record_activity", "0")
+        self.window_patch.stop()
+        with mock.patch.object(tracker_module, "get_active_window_info") as read_window:
+            self.service.start_session(self.project_id)
+            self.clock.value += 6
+            self.service._tick()
+            self.service.stop_session()
+            read_window.assert_not_called()
+        with closing(database.get_connection()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM activity_logs").fetchone()[0], 0)
+
+    def test_tick_checkpoints_without_an_explicit_pause(self):
+        self.service.start_session(self.project_id)
+        self.clock.value += 7
+        with mock.patch.object(tracker_module, "get_idle_duration_seconds", return_value=0):
+            self.service._tick()
+        self.assertEqual(database.get_sessions(self.project_id)[0]["duration_seconds"], 7)
+        database.recover_interrupted_sessions()
+        self.assertEqual(database.get_sessions(self.project_id)[0]["duration_seconds"], 7)
+
+    def test_wall_clock_change_does_not_change_elapsed_time(self):
+        self.service.start_session(self.project_id)
+        self.clock.value += 5
+        with mock.patch.object(tracker_module.time, "time", return_value=-100_000):
+            self.assertEqual(self.service.current_elapsed_seconds(), 5)
+
+    def test_runtime_toggle_closes_segment_and_stops_sampling(self):
+        self.service.start_session(self.project_id)
+        self.clock.value += 3
+        database.set_setting("record_activity", "0")
+        self.service.refresh_privacy_settings()
+        with mock.patch.object(tracker_module, "get_active_window_info") as read_window:
+            self.service._observe_foreground()
+            read_window.assert_not_called()
+        self.assertIsNone(self.service.current_log_id)
+
+    def test_different_process_with_the_same_title_creates_new_segment(self):
+        self.service.start_session(self.project_id)
+        with mock.patch.object(tracker_module, "get_active_window_info", return_value=("Other", "other.exe", "Draft", "")):
+            self.service._observe_foreground()
+        with closing(database.get_connection()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM activity_logs").fetchone()[0], 2)
+
+    def test_finishing_exam_uses_atomic_database_operation(self):
+        self.service.start_session(self.project_id)
+        self.clock.value += 8
+        self.service.stop_session("done", finish_exam=True)
+        self.assertEqual(database.get_project_by_id(self.project_id)["exam_completed"], 1)
+        self.assertEqual(database.get_sessions(self.project_id)[0]["duration_seconds"], 8)
+
+    def test_failed_finish_keeps_session_running(self):
+        self.service.start_session(self.project_id)
+        with mock.patch.object(database, "finish_session", side_effect=sqlite3.OperationalError("disk full")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.service.stop_session(finish_exam=True)
+        self.assertTrue(self.service.is_running)
+        self.assertEqual(database.get_sessions(self.project_id)[0]["status"], "Active")
 
     def test_idle_closes_activity_without_counting_idle_as_work(self):
         self.service.start_session(self.project_id)

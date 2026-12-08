@@ -25,7 +25,7 @@ a = Analysis(
     [str(ROOT / 'main.py')], pathex=[str(ROOT)],
     binaries=[], datas=datas, hiddenimports=['uharfbuzz'],
     hookspath=[], hooksconfig={}, runtime_hooks=[],
-    excludes=['tkinter', 'unittest', 'pytest', 'PySide6.QtWebEngineCore',
+    excludes=['tkinter', 'pytest', 'PySide6.QtWebEngineCore',
               'PySide6.QtWebEngineWidgets', 'PySide6.QtQml', 'PySide6.QtQuick'],
     noarchive=False, optimize=1,
 )

@@ -10,6 +10,10 @@ class LASTINPUTINFO(ctypes.Structure):
         ("dwTime", wintypes.DWORD)
     ]
 
+user32.GetLastInputInfo.argtypes = [ctypes.POINTER(LASTINPUTINFO)]
+user32.GetLastInputInfo.restype = wintypes.BOOL
+ctypes.windll.kernel32.GetTickCount.restype = wintypes.DWORD
+
 def get_idle_duration_seconds():
     """
     Returns the number of seconds since the last user input (mouse or keyboard).
@@ -18,7 +22,7 @@ def get_idle_duration_seconds():
     lii.cbSize = ctypes.sizeof(LASTINPUTINFO)
     if user32.GetLastInputInfo(ctypes.byref(lii)):
         # GetTickCount returns milliseconds since system start
-        millis = ctypes.windll.kernel32.GetTickCount() - lii.dwTime
+        millis = (ctypes.windll.kernel32.GetTickCount() - lii.dwTime) & 0xffffffff
         return millis / 1000.0
     return 0.0
 

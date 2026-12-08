@@ -61,3 +61,5 @@ htmlcov/
 *.msixbundle
 *.appx
 *.zip
+*.mp4
+recordings/

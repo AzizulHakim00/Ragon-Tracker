@@ -51,7 +51,10 @@ def _snapshot(project_id):
         sessions = [dict(row) for row in conn.execute('SELECT * FROM sessions WHERE project_id=? ORDER BY start_time,id', (project_id,))]
         logs = [dict(row) for row in conn.execute('SELECT a.* FROM activity_logs a JOIN sessions s ON a.session_id=s.id WHERE s.project_id=? ORDER BY a.start_time,a.id', (project_id,))]
         settings = dict(conn.execute('SELECT key,value FROM settings').fetchall())
-        return dict(project), sessions, logs, settings
+        events = [dict(row) for row in conn.execute(
+            "SELECT e.* FROM recording_events e JOIN sessions s ON s.id=e.session_id WHERE s.project_id=? ORDER BY e.id",
+            (project_id,))]
+        return dict(project), sessions, logs, settings, events
     finally:
         conn.close()
 
@@ -77,7 +80,7 @@ def _atomic_output(filepath, writer):
 
 
 def export_to_excel(project_id, filepath):
-    project, sessions, logs, settings = _snapshot(project_id)
+    project, sessions, logs, settings, events = _snapshot(project_id)
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     mode = format_project_mode(project['mode'])
@@ -142,6 +145,10 @@ def export_to_excel(project_id, filepath):
           [[r['session_id'], r.get('app_name'), r.get('process_name'), r.get('window_title'), r.get('website_domain'),
             format_iso_datetime(r['start_time']), format_iso_datetime(r['end_time']), format_duration_hms(r['duration_seconds'])] for r in logs],
           [12, 24, 24, 65, 50, 23, 23, 16])
+    sheet('Exam Events', ['Session', 'Time', 'Rule', 'Window title', 'Process', 'Screen', 'Consent', 'Status', 'Seconds', 'Clip file', 'Detail'],
+          [[r['session_id'], r['occurred_at'], r['rule'], r['window_title'], r['process_name'],
+            r['screen_name'], r['consent_at'], r['status'], r['duration_seconds'], r['clip_path'], r['detail']]
+           for r in events], [12, 24, 24, 55, 24, 24, 24, 18, 12, 65, 55])
     try:
         return _atomic_output(filepath, wb.save)
     finally:
@@ -219,7 +226,7 @@ class PDFReport(FPDF):
 
 
 def export_to_pdf(project_id, filepath):
-    project, sessions, logs, settings = _snapshot(project_id)
+    project, sessions, logs, settings, events = _snapshot(project_id)
     pdf = PDFReport()
     pdf.add_page()
     pdf.set_font(pdf.face, 'B', 12)
@@ -250,4 +257,11 @@ def export_to_pdf(project_id, filepath):
                          (190, 42, 37))
     else:
         pdf.cell(0, 7, 'No activity records. Activity recording may be turned off.', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    if events:
+        pdf.section('Exam recording events')
+        pdf.multi_cell(0, 5, 'Clips stay in local storage. Event history includes consent, errors, and monitoring stops. Open Exam recordings in the app for playback.', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.report_table(['Rule', 'When', 'Status', 'Seconds', 'Clip file / detail'],
+                         [[r['rule'], format_iso_datetime(r['occurred_at']), r['status'],
+                           f"{r['duration_seconds']:.1f}", r['clip_path'] or r['detail']] for r in events],
+                         (43, 43, 30, 20, 133))
     return _atomic_output(filepath, pdf.output)

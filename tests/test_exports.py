@@ -35,6 +35,9 @@ class ExportTests(unittest.TestCase):
         self.folder.cleanup()
 
     def test_spreadsheet_formula_like_values_stay_literal(self):
+        event_id = database.create_recording_event(self.sid, "=trigger", "=window", "chrome.exe", "screen",
+                                                  "2026-12-08T10:00:00", "clip.mp4")
+        database.update_recording_event(event_id, "Failed", detail="Synthetic failure")
         path = self.root / 'report.xlsx'
         exporter.export_to_excel(self.project, path)
         workbook = openpyxl.load_workbook(path)
@@ -42,6 +45,8 @@ class ExportTests(unittest.TestCase):
         self.assertFalse(any(cell.data_type == 'f' for cell in values))
         self.assertIn('=1+1', [cell.value for cell in values])
         self.assertIn('Example University', [cell.value for cell in values])
+        self.assertIn("Exam Events", workbook.sheetnames)
+        self.assertIn("=trigger", [cell.value for cell in values])
         workbook.close()
 
     def test_unknown_project_is_not_exported_as_empty_success(self):

@@ -4,12 +4,13 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QPlainTextEdit, QScrollArea,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMessageBox, QPushButton, QSpinBox, QVBoxLayout,
 )
 
 import database
+from services.recording import bounded_setting, keywords_from_text
 
 
 def _label(text, style="MutedText"):
@@ -187,7 +188,7 @@ class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
-        self.setMinimumSize(570, 460)
+        self.setMinimumSize(620, 560)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 26, 28, 24)
         layout.setSpacing(15)
@@ -226,7 +227,33 @@ class SettingsDialog(QDialog):
         self.activity_checkbox = QCheckBox("Record foreground app and window title while tracking")
         self.activity_checkbox.setChecked(database.get_setting("record_activity", "1") == "1")
         form.addRow("Activity", self.activity_checkbox)
-        layout.addWidget(card)
+        self.exam_recording_checkbox = QCheckBox("Offer automatic exam clips with student consent")
+        self.exam_recording_checkbox.setChecked(database.get_setting("exam_recording_enabled", "0") == "1")
+        form.addRow("Exam video", self.exam_recording_checkbox)
+        self.keywords_input = QPlainTextEdit(database.get_setting("recording_keywords", ""))
+        self.keywords_input.setMaximumHeight(75)
+        self.keywords_input.setAccessibleName("Recording trigger keywords, comma separated")
+        form.addRow("Trigger keywords", self.keywords_input)
+        self.clip_input = QSpinBox()
+        self.clip_input.setRange(5, 120)
+        self.clip_input.setValue(bounded_setting("recording_clip_seconds", 30, 5, 120))
+        self.clip_input.setSuffix(" s after last match")
+        form.addRow("Clip duration", self.clip_input)
+        self.storage_input = QSpinBox()
+        self.storage_input.setRange(32, 10240)
+        self.storage_input.setValue(bounded_setting("recording_storage_mb", 512, 32, 10240))
+        self.storage_input.setSuffix(" MB")
+        form.addRow("Video storage limit", self.storage_input)
+        self.retention_input = QSpinBox()
+        self.retention_input.setRange(1, 365)
+        self.retention_input.setValue(bounded_setting("recording_retention_days", 7, 1, 365))
+        self.retention_input.setSuffix(" days")
+        form.addRow("Keep clips for", self.retention_input)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(card)
+        layout.addWidget(scroll, 1)
         layout.addWidget(_label("Turning off activity recording does not erase existing history. Session time will still be saved."))
         self.error_label = _label("", "ErrorText")
         layout.addWidget(self.error_label)
@@ -273,6 +300,10 @@ class SettingsDialog(QDialog):
             self.error_label.setText("Choose an existing export folder.")
             self.export_folder_input.setFocus()
             return
+        if self.exam_recording_checkbox.isChecked() and (
+                not self.activity_checkbox.isChecked() or not keywords_from_text(self.keywords_input.toPlainText())):
+            self.error_label.setText("Exam clips require activity recording and at least one trigger keyword.")
+            return
         try:
             database.save_settings({
                 "university_name": university,
@@ -280,6 +311,11 @@ class SettingsDialog(QDialog):
                 "idle_timeout_minutes": str(self.idle_input.value()),
                 "export_folder": folder,
                 "record_activity": "1" if self.activity_checkbox.isChecked() else "0",
+                "exam_recording_enabled": "1" if self.exam_recording_checkbox.isChecked() else "0",
+                "recording_keywords": ", ".join(keywords_from_text(self.keywords_input.toPlainText())),
+                "recording_clip_seconds": str(self.clip_input.value()),
+                "recording_storage_mb": str(self.storage_input.value()),
+                "recording_retention_days": str(self.retention_input.value()),
             })
         except Exception as exc:
             self.error_label.setText(f"Could not save settings: {exc}")

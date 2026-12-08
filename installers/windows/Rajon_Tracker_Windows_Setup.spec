@@ -1,16 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
-import os
+from pathlib import Path
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-APP_EXE_PATH = os.path.join(PROJECT_ROOT, "dist", "Rajon_Tracker.exe")
-ICON_PATH = os.path.join(PROJECT_ROOT, "assets", "icons", "rajon_tracker.ico")
+PROJECT_ROOT = Path(SPECPATH).parents[1]
+ICON_PATH = str(PROJECT_ROOT / "assets/icons/rajon_tracker.ico")
 
 
 a = Analysis(
-    ['setup_installer.py'],
+    [str(PROJECT_ROOT / 'installers/windows/setup_installer.py')],
     pathex=[],
     binaries=[],
-    datas=[(APP_EXE_PATH, '.')],
+    datas=[(str(PROJECT_ROOT / 'build/setup/payload.zip'), '.'),
+           (str(PROJECT_ROOT / 'build/setup/release.json'), '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
